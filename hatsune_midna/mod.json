@@ -1,0 +1,15 @@
+{
+  "id": "hatsune_midna",
+  "name": "Hatsune Midna",
+  "type": "luau",
+  "kind": "asset",
+  "entry": "main.luau",
+  "version": "1.0.0",
+  "hostVersion": "0.3.2",
+  "engineVersion": "1.0.0",
+  "author": "Pucas01",
+  "description": "Replaces Midna with chibi Hatsune Miku (Project Mirai 2nd model by 雨宮レン)",
+  "conflicts": [],
+  "loadOrder": 0,
+  "enabled": true
+}
