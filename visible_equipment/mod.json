@@ -1,0 +1,15 @@
+{
+  "id": "visible_equipment",
+  "name": "Visible Equipment",
+  "type": "luau",
+  "entry": "main.luau",
+  "version": "2.0.0",
+  "hostVersion": "0.1.0",
+  "engineVersion": "1.0.0",
+  "author": "Pucas01",
+  "kind": "code",
+  "description": "Shows Link's bow, quiver and lantern on his body",
+  "conflicts": [],
+  "loadOrder": 0,
+  "enabled": true
+}
