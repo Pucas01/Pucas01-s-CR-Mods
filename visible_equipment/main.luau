@@ -46,6 +46,7 @@ local settings = {}
 local equipped = 0
 local lanternLit = false
 local statePoll = 0
+local changing = false
 local STATE_POLL_FRAMES = 6
 local owns = { bow = false, lantern = false, arrows60 = false, arrows100 = false }
 local ownsCheckedAt = -100
@@ -347,8 +348,17 @@ local wolf = false
 local flagsCheckedAt = -100
 local profile = { frames = 0, total = 0, worst = 0, ownership = 0, since = 0 }
 
+local function releaseLantern()
+	if lantern then
+		Model.arc_release(Layout.LANTERN_ARC)
+		lantern = nil
+		lanternRetryAt = 0
+		Swing.reset(lanternSwing)
+	end
+end
+
 local function drawEquipment()
-	if not settings.enabled then
+	if not settings.enabled or changing then
 		return
 	end
 	local actor = Player.actor()
@@ -432,6 +442,25 @@ local function timedDraw()
 		profile.ownership = 0
 		profile.since = start
 	end
+end
+
+local function onFormChange(ctx)
+	local ok, timer = pcall(function()
+		return ctx.self.mClothesChangeWaitTimer
+	end)
+	changing = ok and (tonumber(timer) or 0) ~= 0
+	if changing then
+		releaseLantern()
+	end
+end
+
+Hook.daAlink_c_execute:before(onFormChange)
+
+local okStatus, errStatus = pcall(function()
+	Hook.daAlink_c_statusWindowExecute:before(onFormChange)
+end)
+if not okStatus then
+	warnOnce("status", "could not hook the status window: " .. tostring(errStatus))
 end
 
 Hook.daAlink_c_execute:after(function(ctx)
