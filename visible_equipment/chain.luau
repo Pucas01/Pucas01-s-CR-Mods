@@ -1,8 +1,8 @@
 local Chain = {}
 
-local STEP = 1 / 30
-local MAX_STEPS = 3
+local TICK_RATE = 30
 local MAX_DT = 0.1
+local MIN_STEP = 0.001
 local EPS = 1e-4
 local MAX_JUMP_SQ = 6400
 local DEG = math.pi / 180
@@ -49,7 +49,7 @@ function Chain.new(length)
 		yaw = 0,
 		twist = 0,
 		twistVel = 0,
-		acc = 0,
+		k = 1,
 		last = nil,
 	}
 end
@@ -57,7 +57,6 @@ end
 function Chain.reset(c)
 	c.ready = false
 	c.last = nil
-	c.acc = 0
 end
 
 local function unit(x, y, z, fx, fy, fz)
@@ -120,7 +119,7 @@ local function wrapAngle(a)
 	return a
 end
 
-local function stepOnce(c, m)
+local function step(c, m, k)
 	local par = c.par
 	readAxes(c, m)
 	local ax, ay, az = m[4], m[8], m[12]
@@ -144,21 +143,23 @@ local function stepOnce(c, m)
 				end
 			end
 			local carry, drag, grav = par[PARAMS.carry], par[PARAMS.drag], par[PARAMS.gravity]
-			local vx, vy, vz = P[1] - Pp[1], P[2] - Pp[2], P[3] - Pp[3]
+			local vx, vy, vz = (P[1] - Pp[1]) / c.k, (P[2] - Pp[2]) / c.k, (P[3] - Pp[3]) / c.k
+			local mx, my, mz = dax / k, day / k, daz / k
 			local ox, oy, oz = P[1], P[2], P[3]
 			Pp[1], Pp[2], Pp[3] = ox, oy, oz
-			P[1] = ((nx * len + A[1]) - ox) * follow + ((ox + vx) - vx * carry) - (vx - dax) * drag
-			P[2] = ((ny * len + A[2]) - oy) * follow - grav + ((oy + vy) - vy * carry) - (vy - day) * drag
-			P[3] = ((nz * len + A[3]) - oz) * follow + ((oz + vz) - vz * carry) - (vz - daz) * drag
+			P[1] = ox + (vx + (((nx * len + A[1]) - ox) * follow - vx * carry - (vx - mx) * drag) * k) * k
+			P[2] = oy + (vy + (((ny * len + A[2]) - oy) * follow - grav - vy * carry - (vy - my) * drag) * k) * k
+			P[3] = oz + (vz + (((nz * len + A[3]) - oz) * follow - vz * carry - (vz - mz) * drag) * k) * k
+			c.k = k
 			A[1], A[2], A[3] = ax, ay, az
 			clampDirection(c)
 
 			local dang = wrapAngle(yaw - c.yaw)
 			c.yaw = yaw
 			local x = c.twist - dang * par[PARAMS.twistGain]
-			local v = -x * par[PARAMS.twistSpring] - par[PARAMS.twistDamp] * c.twistVel + c.twistVel
+			local v = c.twistVel + (-x * par[PARAMS.twistSpring] - par[PARAMS.twistDamp] * c.twistVel) * k
 			c.twistVel = v
-			c.twist = v + x
+			c.twist = v * k + x
 			if c.twist > TWIST_LIMIT then
 				c.twist = TWIST_LIMIT
 				c.twistVel = 0
@@ -177,32 +178,20 @@ local function stepOnce(c, m)
 	c.yaw = yaw
 	c.twist = 0
 	c.twistVel = 0
+	c.k = 1
 	c.ready = true
 end
 
 function Chain.update(c, m, now)
 	if not c.ready then
-		stepOnce(c, m)
+		step(c, m, 1)
 		c.last = now
-		c.acc = 0
 		return
 	end
-	local dt = now - (c.last or now)
-	c.last = now
-	if dt > MAX_DT then
-		dt = MAX_DT
-	elseif dt < 0 then
-		dt = 0
-	end
-	c.acc = c.acc + dt
-	local steps = 0
-	while c.acc >= STEP and steps < MAX_STEPS do
-		c.acc = c.acc - STEP
-		steps = steps + 1
-		stepOnce(c, m)
-	end
-	if steps == MAX_STEPS then
-		c.acc = 0
+	local k = math.min(math.max(now - (c.last or now), 0), MAX_DT) * TICK_RATE
+	if k >= MIN_STEP then
+		c.last = now
+		step(c, m, k)
 	end
 end
 

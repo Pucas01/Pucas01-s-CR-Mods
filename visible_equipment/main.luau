@@ -17,6 +17,7 @@ local MOD_ID = "visible_equipment"
 
 local FLAG_WOLF = 8192
 local FLAG_LANTERN_LIT = 32
+local FLAG_CHANGING_CLOTHES = 16384
 local MIN_JOINTS = 17
 local OWNERSHIP_INTERVAL = 1.0
 local FLAGS_INTERVAL = 0.25
@@ -444,11 +445,8 @@ local function timedDraw()
 	end
 end
 
-local function onFormChange(ctx)
-	local ok, timer = pcall(function()
-		return ctx.self.mClothesChangeWaitTimer
-	end)
-	changing = ok and (tonumber(timer) or 0) ~= 0
+local function onFormChange()
+	changing = hasBit(Model.link_flags(), FLAG_CHANGING_CLOTHES)
 	if changing then
 		releaseLantern()
 	end
@@ -463,19 +461,15 @@ if not okStatus then
 	warnOnce("status", "could not hook the status window: " .. tostring(errStatus))
 end
 
-Hook.daAlink_c_execute:after(function(ctx)
+Hook.daAlink_c_execute:after(function()
 	statePoll = statePoll + 1
 	if statePoll < STATE_POLL_FRAMES then
 		return
 	end
 	statePoll = 0
-	local self = ctx.self
-	local ok, value = pcall(function()
-		return self.mEquipItem
-	end)
-	value = ok and tonumber(value) or nil
-	if value then
-		equipped = value
+	local ok, state = pcall(Player.combat_state)
+	if ok and state then
+		equipped = state.equip_item
 	end
 end)
 

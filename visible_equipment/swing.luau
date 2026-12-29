@@ -1,8 +1,8 @@
 local Swing = {}
 
-local STEP = 1 / 30
-local MAX_STEPS = 3
+local TICK_RATE = 30
 local MAX_DT = 0.1
+local MIN_STEP = 0.001
 local MAX_TILT = 0x1800 * math.pi / 0x8000
 local FLAME_DROP = 17
 local SETTLE_DROP = 3
@@ -23,22 +23,21 @@ local function clamp(v, lo, hi)
 end
 
 function Swing.new()
-	return { flame = nil, momentum = { 0, 0, 0 }, last = nil, acc = 0 }
+	return { flame = nil, momentum = { 0, 0, 0 }, last = nil }
 end
 
 function Swing.reset(s)
 	s.flame = nil
 	s.momentum = { 0, 0, 0 }
 	s.last = nil
-	s.acc = 0
 end
 
-local function solve(s, j)
+local function solve(s, j, k)
 	local px, py, pz = j[4], j[8], j[12]
 	local f, m = s.flame, s.momentum
-	local sx = f[1] - px + m[1]
-	local sy = f[2] - py + m[2] - SETTLE_DROP
-	local sz = f[3] - pz + m[3]
+	local sx = f[1] - px + m[1] * k
+	local sy = f[2] - py + m[2] * k - SETTLE_DROP * k * k
+	local sz = f[3] - pz + m[3] * k
 	local yaw = atan2(j[3] + j[4], j[11] + j[12])
 	local c, sn = math.cos(yaw), math.sin(yaw)
 	local rx = c * sx - sn * sz
@@ -71,16 +70,17 @@ local function rotation(pose)
 	}
 end
 
-local function commit(s, pose)
+local function commit(s, pose, k)
 	local r = rotation(pose)
 	local old = s.flame
 	local fx = pose.px - FLAME_DROP * r[2]
 	local fy = pose.py - FLAME_DROP * r[5]
 	local fz = pose.pz - FLAME_DROP * r[8]
+	local keep = MOMENTUM_KEEP ^ k / k
 	s.momentum = {
-		(fx - old[1]) * MOMENTUM_KEEP,
-		(fy - old[2]) * MOMENTUM_KEEP,
-		(fz - old[3]) * MOMENTUM_KEEP,
+		(fx - old[1]) * keep,
+		(fy - old[2]) * keep,
+		(fz - old[3]) * keep,
 	}
 	s.flame = { fx, fy, fz }
 end
@@ -89,22 +89,13 @@ function Swing.joint(s, j, now)
 	if not s.flame then
 		s.flame = { j[4], j[8] - FLAME_DROP, j[12] }
 		s.last = now
-		s.acc = 0
 	end
-	local dt = clamp(now - (s.last or now), 0, MAX_DT)
-	s.last = now
-	s.acc = s.acc + dt
-	local pose = solve(s, j)
-	local steps = 0
-	while s.acc >= STEP and steps < MAX_STEPS do
-		s.acc = s.acc - STEP
-		steps = steps + 1
-		commit(s, pose)
-		pose = solve(s, j)
+	local k = clamp(now - s.last, 0, MAX_DT) * TICK_RATE
+	if k >= MIN_STEP then
+		s.last = now
+		commit(s, solve(s, j, k), k)
 	end
-	if steps == MAX_STEPS then
-		s.acc = 0
-	end
+	local pose = solve(s, j, 1)
 	pose.pitch = -pose.pitch
 	pose.roll = -pose.roll
 	local r = rotation(pose)
